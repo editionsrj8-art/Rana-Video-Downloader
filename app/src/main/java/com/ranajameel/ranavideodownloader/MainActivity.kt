@@ -19,6 +19,8 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.delay
+import java.util.Locale
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -45,7 +47,41 @@ private fun RanaDownloaderApp(context: Context) {
     var status by remember { mutableStateOf("Paste a direct video link to begin.") }
     var history by remember { mutableStateOf(listOf<String>()) }
     var urdu by remember { mutableStateOf(false) }
+    var activeDownloadId by remember { mutableStateOf<Long?>(null) }
+    var downloadProgress by remember { mutableFloatStateOf(0f) }
+    var downloadSpeed by remember { mutableStateOf("") }
     val clipboard = LocalClipboardManager.current
+    LaunchedEffect(activeDownloadId) {
+        val id = activeDownloadId ?: return@LaunchedEffect
+        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        var previousBytes = 0L
+        var previousTime = System.currentTimeMillis()
+        while (true) {
+            val cursor = manager.query(DownloadManager.Query().setFilterById(id))
+            var bytes = 0L
+            var total = -1L
+            var state = -1
+            cursor?.use {
+                if (it.moveToFirst()) {
+                    bytes = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+                    total = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+                    state = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                }
+            }
+            val now = System.currentTimeMillis()
+            val seconds = ((now - previousTime).coerceAtLeast(1L)) / 1000.0
+            val bps = ((bytes - previousBytes).coerceAtLeast(0L) / seconds).toLong()
+            downloadSpeed = if (bps >= 1048576) String.format(Locale.US, "%.2f MB/s", bps / 1048576.0) else String.format(Locale.US, "%.0f KB/s", bps / 1024.0)
+            if (total > 0) downloadProgress = (bytes.toFloat() / total).coerceIn(0f, 1f)
+            previousBytes = bytes
+            previousTime = now
+            when (state) {
+                DownloadManager.STATUS_SUCCESSFUL -> { downloadProgress = 1f; status = if (urdu) "ڈاؤنلوڈ مکمل ہوگیا۔" else "Download complete."; activeDownloadId = null; break }
+                DownloadManager.STATUS_FAILED -> { status = if (urdu) "ڈاؤنلوڈ ناکام ہوگیا۔" else "Download failed. Check the link or network."; activeDownloadId = null; break }
+            }
+            delay(900)
+        }
+    }
     val title = if (urdu) "رعنا ویڈیو ڈاؤنلوڈر" else "Rana Video Downloader"
     MaterialTheme(colorScheme = lightColorScheme(primary = Green, secondary = Green, background = Color(0xFFF7FAF7))) {
         Scaffold(topBar = {
@@ -86,7 +122,9 @@ private fun RanaDownloaderApp(context: Context) {
                                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                                 .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "RanaVideo_${System.currentTimeMillis()}.mp4")
                                 .setAllowedOverMetered(true).setAllowedOverRoaming(false)
-                            (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
+                            activeDownloadId = (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
+                            downloadProgress = 0f
+                            downloadSpeed = "Starting…"
                             history = (listOf(clean) + history).take(10)
                             status = if (urdu) "ڈاؤنلوڈ شروع ہو گیا ہے۔" else "Download started. Check your Downloads folder."
                             Toast.makeText(context, status, Toast.LENGTH_LONG).show()
@@ -99,6 +137,11 @@ private fun RanaDownloaderApp(context: Context) {
                 }
                 Spacer(Modifier.height(16.dp))
                 Text(status, color = Green, fontWeight = FontWeight.Medium)
+                if (activeDownloadId != null) {
+                    Spacer(Modifier.height(8.dp))
+                    LinearProgressIndicator(progress = { downloadProgress }, modifier = Modifier.fillMaxWidth())
+                    Text((downloadProgress * 100).toInt().toString() + "%  •  " + downloadSpeed, color = Green, fontSize = 13.sp)
+                }
                 Spacer(Modifier.height(20.dp))
                 OutlinedButton(onClick = {
                     val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, "Rana Video Downloader") }
