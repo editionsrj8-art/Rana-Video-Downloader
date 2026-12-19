@@ -34,23 +34,48 @@ private val Green = Color(0xFF16834A)
 private val Pale = Color(0xFFEAF6EE)
 
 class MainActivity : ComponentActivity() {
+    private var sharedLink by mutableStateOf<String?>(null)
+
+    private fun readSharedLink(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            sharedLink = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
+        } else if (intent?.action == Intent.ACTION_VIEW) {
+            sharedLink = intent.dataString
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { RanaDownloaderApp(this) }
+        readSharedLink(intent)
+        setContent { RanaDownloaderApp(this, sharedLink) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        readSharedLink(intent)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RanaDownloaderApp(context: Context) {
-    var link by remember { mutableStateOf("") }
-    var status by remember { mutableStateOf("Paste a direct video link to begin.") }
+private fun RanaDownloaderApp(context: Context, incomingLink: String?) {
+    var link by remember { mutableStateOf(incomingLink.orEmpty()) }
+    var status by remember { mutableStateOf(if (incomingLink.isNullOrBlank()) "Paste a direct video link to begin." else "Shared link received. Check whether this source allows downloading.") }
     var history by remember { mutableStateOf(listOf<String>()) }
     var urdu by remember { mutableStateOf(false) }
     var activeDownloadId by remember { mutableStateOf<Long?>(null) }
     var downloadProgress by remember { mutableFloatStateOf(0f) }
     var downloadSpeed by remember { mutableStateOf("") }
     val clipboard = LocalClipboardManager.current
+
+    LaunchedEffect(incomingLink) {
+        if (!incomingLink.isNullOrBlank()) {
+            link = incomingLink
+            status = if (urdu) "شیئر کیا گیا لنک موصول ہوگیا۔ ڈاؤنلوڈ کی اجازت چیک کریں۔" else "Shared link received. Check whether this source allows downloading."
+        }
+    }
+
     LaunchedEffect(activeDownloadId) {
         val id = activeDownloadId ?: return@LaunchedEffect
         val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
@@ -95,7 +120,7 @@ private fun RanaDownloaderApp(context: Context) {
                         Icon(Icons.Default.Download, null, tint = Green, modifier = Modifier.size(52.dp))
                         Spacer(Modifier.height(8.dp))
                         Text(if (urdu) "ویڈیو ڈاؤنلوڈ کریں" else "Download your video", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = Green)
-                        Text(if (urdu) "لنک پیسٹ کریں اور ڈاؤنلوڈ دبائیں" else "Paste a video file URL and tap Download", color = Color.DarkGray)
+                        Text(if (urdu) "لنک پیسٹ کریں یا کسی ایپ سے شیئر کریں" else "Paste a link or share it here from another app", color = Color.DarkGray)
                     }
                 }
                 Spacer(Modifier.height(22.dp))
@@ -112,7 +137,7 @@ private fun RanaDownloaderApp(context: Context) {
                         u.protocol == "https" && listOf(".mp4", ".m4v", ".mov", ".webm", ".3gp").any { u.path.lowercase().substringBefore("?").endsWith(it) }
                     } catch (_: Exception) { false }
                     if (!valid) {
-                        status = if (urdu) "یہ براہ راست ویڈیو فائل لنک نہیں ہے۔" else "This is not a supported direct video-file URL."
+                        status = if (urdu) "یہ لنک ابھی براہ راست ویڈیو فائل نہیں ہے یا اس کا ڈاؤنلوڈ سپورٹ نہیں ہوتا۔" else "This link is not a supported direct video-file URL. This app cannot bypass platform restrictions."
                         Toast.makeText(context, status, Toast.LENGTH_LONG).show()
                     } else {
                         try {
@@ -154,7 +179,7 @@ private fun RanaDownloaderApp(context: Context) {
                 if (history.isEmpty()) Text(if (urdu) "ابھی کوئی ڈاؤنلوڈ نہیں" else "No downloads yet", color = Color.Gray, modifier = Modifier.padding(12.dp))
                 history.forEach { item -> Text(item, fontSize = 12.sp, color = Color.DarkGray, modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) }
                 Spacer(Modifier.height(20.dp))
-                Text(if (urdu) "نوٹ: صرف براہ راست اور اجازت یافتہ ویڈیو فائل لنکس کام کرتے ہیں۔" else "Note: Only direct, authorized video-file links are supported. Social-media share-page links and protected content are not bypassed.", fontSize = 12.sp, color = Color.Gray)
+                Text(if (urdu) "نوٹ: صرف براہ راست اور اجازت یافتہ ویڈیو فائل لنکس کام کرتے ہیں۔" else "Note: Shared links from TikTok, YouTube and Instagram can be received. Downloading is available only where the source permits it; protected or restricted content is not bypassed.", fontSize = 12.sp, color = Color.Gray)
                 Text("RANA JAMEEL", color = Green, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 18.dp))
             }
         }
